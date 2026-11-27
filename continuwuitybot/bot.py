@@ -114,10 +114,10 @@ class ContinuwuityHelper(Plugin):
             state = await self.client.get_state_event(
                 room_id, EventType("org.continuwuity.bot.config", EventType.Class.STATE)
             )
-        except mautrix.errors.MatrixResponseError:
+        except mautrix.errors.MNotFound:
             return self.default_config
-        conf = CommunityConfig(
-            forge=state.get("forge", self.forge),
+        return CommunityConfig(
+            forge=(state.get("forge") or self.forge) + "/api/v1",
             default_org=state.get("default_org", self.main_org),
             default_repo=state.get("default_repo", self.main_repo),
             disabled=state.get("disabled"),
@@ -125,9 +125,6 @@ class ContinuwuityHelper(Plugin):
             disable_mscs=state.get("disable_mscs"),
             disable_all_commands=state.get("disable_all_commands"),
         )
-        if conf.forge is not None:
-            conf.forge += "/api/v1"
-        return conf
 
     async def get_issue(
         self, n: int, repo: str = "continuwuation/continuwuity", *, base_url: str | None = None
