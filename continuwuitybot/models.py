@@ -30,3 +30,14 @@ class Issue:
     assignee: User
     assignees: list[User]
     body: str
+
+
+@dataclasses.dataclass(frozen=True)
+class CommunityConfig:
+    forge: str | None = None
+    default_org: str | None = None
+    default_repo: str | None = None
+    disabled: bool | None = None
+    disable_issues_and_prs: bool | None = None
+    disable_mscs: bool | None = None
+    disable_all_commands: bool | None = None

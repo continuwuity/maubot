@@ -6,6 +6,7 @@ from typing import Type
 from urllib.parse import quote
 
 import aiohttp
+import mautrix
 from maubot import MessageEvent, Plugin
 from maubot.handlers import command, event
 from mautrix.errors import MatrixRequestError
@@ -29,6 +30,7 @@ except ImportError:
 
 from .vendor.color_contrast import AccessibilityLevel, ModulationMode
 from .vendor.color_contrast import modulate as modulate_colour
+from .models import CommunityConfig
 
 WASTEBASKET = "\N{WASTEBASKET}\N{VARIATION SELECTOR-16}"
 WARNING_SIGN = "\N{WARNING SIGN}\N{VARIATION SELECTOR-16}"
@@ -103,6 +105,30 @@ class ContinuwuityHelper(Plugin):
     def base_url(self):
         return self.forge.rstrip("/") + "/api/v1"
 
+    @property
+    def default_config(self) -> CommunityConfig:
+        return CommunityConfig(forge=self.forge)
+
+    async def get_community_config(self, room_id: RoomID) -> CommunityConfig:
+        try:
+            state = await self.client.get_state_event(
+                room_id, EventType("org.continuwuity.bot.config", EventType.Class.STATE)
+            )
+        except mautrix.errors.MatrixResponseError:
+            return self.default_config
+        conf = CommunityConfig(
+            forge=state.get("forge", self.forge),
+            default_org=state.get("default_org", self.main_org),
+            default_repo=state.get("default_repo", self.main_repo),
+            disabled=state.get("disabled"),
+            disable_issues_and_prs=state.get("disable_issues_and_prs"),
+            disable_mscs=state.get("disable_mscs"),
+            disable_all_commands=state.get("disable_all_commands"),
+        )
+        if conf.forge is not None:
+            conf.forge += "/api/v1"
+        return conf
+
     async def get_issue(
         self, n: int, repo: str = "continuwuation/continuwuity", *, base_url: str | None = None
     ) -> dict | None | Exception:
@@ -174,9 +200,14 @@ class ContinuwuityHelper(Plugin):
         if evt.content.relates_to.rel_type == RelationType.REPLACE or evt.content.body.startswith("* "):
             return  # don't react to message edits
         now = time.time()
+        conf = await self.get_community_config(evt.room_id)
+        if conf.disabled or conf.disable_issues_and_prs:
+            self.log.debug("Ignoring issue/pr number match in %s: %r", evt.room_id, conf)
+            return
         await self.client.set_fully_read_marker(evt.room_id, evt.event_id, evt.event_id)
         t: list[asyncio.Task] = []
         cache_set = set()
+        forge = conf.forge or self.forge
         async with self.getter_lock:
             async with asyncio.TaskGroup() as tg:
                 to_get = set()
@@ -189,21 +220,19 @@ class ContinuwuityHelper(Plugin):
                         org = org[:-1]
                     repo = m.pop(0) or self.main_repo
                     n = int(m.pop(0))
-                    if n in to_get or n < 100:
+                    if n in to_get:
                         continue
                     to_get.add(n)
-                    key = f"{evt.room_id};{org};{repo};{n}"
+                    key = f"{evt.room_id};{forge};{org};{repo};{n}"
                     cache_set.add(key)
 
                     last_sent = self.last_sent.get(key, 0)
                     if now - last_sent < 60:
                         await self.client.react(evt.room_id, evt.event_id, "⏳")
-                        self.log.info(
-                            "Ignoring request for %s/%s#%d as it was sent %.1fs ago", org, repo, n, now - last_sent
-                        )
+                        self.log.info("Ignoring request for %s as it was sent %.1fs ago", key, now - last_sent)
                         continue
-                    self.log.info("Fetching issue %d from %s/%s", n, org, repo)
-                    t.append(tg.create_task(self.get_issue(n, f"{org}/{repo}"), name=key))
+                    self.log.info("Fetching issue %d from %s/%s/%s", n, forge, org, repo)
+                    t.append(tg.create_task(self.get_issue(n, f"{org}/{repo}", base_url=forge), name=key))
 
         lines = []
         for task in t:
@@ -254,9 +283,14 @@ class ContinuwuityHelper(Plugin):
         if evt.content.relates_to.rel_type == RelationType.REPLACE or evt.content.body.startswith("* "):
             return  # don't react to message edits
         now = time.time()
+        conf = await self.get_community_config(evt.room_id)
+        if conf.disabled or conf.disable_mscs:
+            self.log.debug("Ignoring MSC number match in %s: %r", evt.room_id, conf)
+            return
         await self.client.set_fully_read_marker(evt.room_id, evt.event_id, evt.event_id)
         lines = []
         cache_set = set()
+        # TODO: MSCs need caching
         async with self.getter_lock:
             to_get = set()
             for match_set in matches:
@@ -346,6 +380,9 @@ class ContinuwuityHelper(Plugin):
 
         Example: !resolve matrix.org
         """
+        conf = await self.get_community_config(evt.room_id)
+        if conf.disabled or conf.disable_all_commands:
+            return
         if AsyncServerResolver is None:
             await evt.reply("This command is not currently available.")
             return
@@ -425,6 +462,9 @@ class ContinuwuityHelper(Plugin):
     @command.new("resolve-full-s2s")
     @command.argument("server_name", required=True)
     async def resolve_full_server(self, evt: MessageEvent, server_name: str) -> None:
+        conf = await self.get_community_config(evt.room_id)
+        if conf.disabled or conf.disable_all_commands:
+            return
         if AsyncServerResolver is None:
             await evt.reply("This command is not currently available.")
             return
@@ -517,6 +557,9 @@ class ContinuwuityHelper(Plugin):
 
         Example: !version matrix.org
         """
+        conf = await self.get_community_config(evt.room_id)
+        if conf.disabled or conf.disable_all_commands:
+            return
         if AsyncServerResolver is None:
             await evt.reply("This command is not currently available.")
             return
@@ -567,6 +610,9 @@ class ContinuwuityHelper(Plugin):
     @command.argument("server_name", required=True)
     async def diagnose_server(self, evt: MessageEvent, server_name: str) -> None:
         """Attempts to diagnose common problems with new server setups."""
+        conf = await self.get_community_config(evt.room_id)
+        if conf.disabled or conf.disable_all_commands:
+            return
         if AsyncServerResolver is None or self.client_resolver is None:
             await evt.reply("This command is not currently available.")
             return

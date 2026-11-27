@@ -26,6 +26,43 @@ rooms. The user `@bot:continuwuity.org` runs this plugin.
   `#continuwuity:continuwuity.org`), a reply will be sent, informing the sender that the team cannot see Imgur posts.
 - When a user from a muted server joins, they will be informed that they are unable to speak.
 
+## Community Configuration
+
+The plugin empowers separate communities to configure the bot to their rooms' own needs via
+a state event: `org.continuwuity.bot.config`. The body comprises the following:
+
+| Key | Type | Description |
+| --- | ---- | -----------|
+| `forge` | string | The base URL to a forgejo instance. `/api/v1` will be appended to this automatically. |
+| `default_org` | string| The default organisation/user for issue/PR references. Defaults to the instance's default. |
+| `default_repo` | string| The name of the default repository for issue/PR references. Defaults to the instance's default. |
+| `disabled`| bool| If `true`, all plugin behaviour is disabled in the room.|
+| `disable_issues_and_prs` | bool| If `true`, issue and PR references (`#1234`, `!1234`) will not be processed.|
+| `disable_mscs`| bool| If `true`, MSC references (`MSC1234`) will not be processed. |
+| `disable_all_commands`| bool| If `true`, all commands will be disabled (but auto-responses will still be allowed).|
+
+All values default to `None`, a.k.a. the most false-y value, which makes `{}` a valid
+(but useless outside the default config) configuration.
+**Nulling or redacting the configuration will not disable the bot** - set `"disabled":true"` to do that.
+
+For example, to use the plugin in an external community with a Codeberg repository, one might use the following config:
+
+```json
+{
+    "forge": "https://codeberg.org",
+    "default_org": "timedout",
+    "default_repo": "resolvematrix"
+}
+```
+
+Then, `#1` and `!1` will fetch <https://codeberg.org/timedout/resolvematrix/issues/1>, instead of the instance default
+(which would be <https://forgejo.ellis.link/continuwuation/continuwuity/issues/1> if not configured in maubot either).
+
+> [!TIP]
+> The plugin does not itself provide a way to join rooms - administrators may wish to use something like
+> [williamkray/maubot-join](https://github.com/williamkray/maubot-join) to control which rooms the bot will join
+> and leave.
+
 ## Questions etc
 
 Ask in [`#offtopic:continuwuity.org`](https://matrix.to/#/#offtopic:continuwuity.org).
