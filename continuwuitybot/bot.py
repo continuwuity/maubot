@@ -107,7 +107,7 @@ class ContinuwuityHelper(Plugin):
 
     @property
     def default_config(self) -> CommunityConfig:
-        return CommunityConfig(forge=self.forge)
+        return CommunityConfig(forge=self.base_url)
 
     async def get_community_config(self, room_id: RoomID) -> CommunityConfig:
         try:
@@ -117,7 +117,7 @@ class ContinuwuityHelper(Plugin):
         except mautrix.errors.MNotFound:
             return self.default_config
         return CommunityConfig(
-            forge=(state.get("forge") or self.forge) + "/api/v1",
+            forge=(state.get("forge") or self.forge).rstrip("/") + "/api/v1",
             default_org=state.get("default_org", self.main_org),
             default_repo=state.get("default_repo", self.main_repo),
             disabled=state.get("disabled"),
