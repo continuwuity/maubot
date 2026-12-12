@@ -13,9 +13,11 @@ from mautrix.errors import MatrixRequestError
 from mautrix.types import (
     CanonicalAliasStateEventContent,
     EventType,
+    Obj,
     ReactionEvent,
     RelationType,
     RoomID,
+    UserID,
 )
 from mautrix.util.config import BaseProxyConfig, ConfigUpdateHelper
 from resolvematrix import SERVER_NAME_REGEX, ServerDestination
@@ -154,7 +156,7 @@ class ContinuwuityHelper(Plugin):
         url = (base_url or self.base_url) + "/repos/%s/pulls/%d" % (repo, n)
         try:
             self.log.info("-> GET %s", url)
-            async with self.http.get(base_url or self.base_url + "/repos/%s/pulls/%d" % (repo, n)) as resp:
+            async with self.http.get(url) as resp:
                 self.log.info("<- GET %s [%d %s]", url, resp.status, resp.reason)
                 resp.raise_for_status()
                 return await resp.json()
@@ -166,12 +168,22 @@ class ContinuwuityHelper(Plugin):
     async def get_canonical_alias(self, room_id: RoomID) -> str | None:
         try:
             alias = await self.client.get_state_event(room_id, EventType.ROOM_CANONICAL_ALIAS)
-            assert alias is not None
             assert isinstance(alias, CanonicalAliasStateEventContent)
         except (MatrixRequestError, AssertionError) as e:
             self.log.warning("Failed to get room alias: %s", e)
             return None
         return alias.canonical_alias or None
+
+    async def get_room_user_groups(self, room_id: RoomID) -> dict[str, list[UserID]] | None:
+        try:
+            evt = await self.client.get_state_event(
+                room_id, EventType("uk.timedout.user_groups", EventType.Class.STATE)
+            )
+            assert isinstance(evt, Obj), f"evt is {type(evt)}, not Obj"
+        except (MatrixRequestError, AssertionError) as e:
+            self.log.warning("Failed to get room user groups: %r", e, stack_info=True)
+            return None
+        return evt.serialize()
 
     @event.on(EventType.REACTION)
     async def on_reaction(self, evt: ReactionEvent):
@@ -367,6 +379,49 @@ class ContinuwuityHelper(Plugin):
             "https://litterbox.catbox.moe or https://postimg.cc."
         )
         await self.client.react(evt.room_id, reply_id, WASTEBASKET)
+
+    @command.passive(r"&(\w+)", multiple=True)
+    async def on_group_mention(self, evt: MessageEvent, matches: list[tuple[str, str]]) -> None:
+        if evt.content.relates_to.rel_type == RelationType.REPLACE or evt.content.body.startswith("* "):
+            return  # don't react to message edits
+        self.log.debug("Group matches: %r", matches)
+        all_groups = await self.get_room_user_groups(evt.room_id)
+        if all_groups is None:
+            self.log.debug("No groups in %s", evt.room_id)
+            return
+        users_to_mention = set()
+        matched_groups = set()
+        for group_match in matches:
+            group_name = group_match[1]
+            if group_name in matched_groups:
+                continue
+            group = all_groups.get(group_name)
+            if group is None or len(group) == 0:
+                self.log.debug("Unknown or empty group %r: %r", group, group_name)
+                continue
+            users_to_mention.update(group)
+            matched_groups.add(group_name)
+        if len(users_to_mention) == 0:
+            return
+        await self.client.send_message_event(
+            evt.room_id,
+            EventType.ROOM_MESSAGE,
+            Obj.deserialize(
+                {
+                    "msgtype": "m.text",
+                    "body": f"\N{BELL} {', '.join(matched_groups)}",
+                    "m.mentions": {
+                        "user_ids": list(users_to_mention),
+                        "uk.timedout.user_groups.matched_group_names": list(matched_groups),
+                    },
+                    "m.relates_to": {
+                        "m.in_reply_to": {
+                            "event_id": evt.event_id,
+                        }
+                    },
+                }
+            ),
+        )
 
     @command.new("resolve")
     @command.argument("server_name", required=True)
