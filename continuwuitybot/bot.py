@@ -126,6 +126,7 @@ class ContinuwuityHelper(Plugin):
             disable_issues_and_prs=state.get("disable_issues_and_prs"),
             disable_mscs=state.get("disable_mscs"),
             disable_all_commands=state.get("disable_all_commands"),
+            disable_groups=state.get("disable_groups"),
         )
 
     async def get_issue(
@@ -384,6 +385,9 @@ class ContinuwuityHelper(Plugin):
     async def on_group_mention(self, evt: MessageEvent, matches: list[tuple[str, str]]) -> None:
         if evt.content.relates_to.rel_type == RelationType.REPLACE or evt.content.body.startswith("* "):
             return  # don't react to message edits
+        conf = await self.get_community_config(evt.room_id)
+        if conf.disabled or conf.disable_groups:
+            return
         self.log.debug("Group matches: %r", matches)
         all_groups = await self.get_room_user_groups(evt.room_id)
         if all_groups is None:
@@ -924,3 +928,28 @@ class ContinuwuityHelper(Plugin):
             "THIS COMMAND IS STILL A WORK IN PROGRESS\n\n" + "\n\n".join(output), markdown=True, allow_html=False
         )
         await self.client.redact(evt.room_id, reaction_event)
+
+    @command.new("groups")
+    async def list_groups(self, evt: MessageEvent) -> None:
+        conf = await self.get_community_config(evt.room_id)
+        if conf.disabled or conf.disable_all_commands or conf.disable_groups:
+            return
+        groups = await self.get_room_user_groups(evt.room_id)
+        if groups is None or len(groups) == 0:
+            await evt.reply("This room has no groups.")
+            return
+
+        lines = [
+            "<table>",
+            "<thead>",
+            "<tr>",
+            "<th>Group name</th>",
+            "<th>Group members</th>",
+            "</tr>",
+            "</thead>",
+            "<tbody>",
+        ]
+        for group_name, group_users in groups.items():
+            lines.append(f"<tr><td><code>{group_name}</code></td><td>{', '.join(group_users)}</td></tr>")
+        lines += ["</tbody>", "</table>"]
+        await evt.reply("\n".join(lines), markdown=False, allow_html=True, extra_content={"m.mentions": {}})

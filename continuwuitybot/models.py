@@ -41,3 +41,4 @@ class CommunityConfig:
     disable_issues_and_prs: bool | None = None
     disable_mscs: bool | None = None
     disable_all_commands: bool | None = None
+    disable_groups: bool | None = None
