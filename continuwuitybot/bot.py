@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import time
 import warnings
 from typing import Type
@@ -950,7 +951,11 @@ class ContinuwuityHelper(Plugin):
             "<tbody>",
         ]
         for group_name, group_users in groups.items():
-            lines.append(f"<tr><td><code>{group_name}</code></td><td>{', '.join(group_users)}</td></tr>")
+            if re.match(r"^.*\W+.*$", group_name):
+                group_name = f"<code>{group_name}</code> (\N{WARNING SIGN} invalid)"
+            else:
+                group_name = f"<code>{group_name}</code>"
+            lines.append(f"<tr><td>{group_name}</td><td>{', '.join(group_users)}</td></tr>")
         lines += [
             "</tbody>",
             "</table>",
