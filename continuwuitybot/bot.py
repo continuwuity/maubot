@@ -176,7 +176,7 @@ class ContinuwuityHelper(Plugin):
             return None
         return alias.canonical_alias or None
 
-    async def get_room_user_groups(self, room_id: RoomID) -> dict[str, list[UserID]] | None:
+    async def get_room_user_groups(self, room_id: RoomID) -> dict[str, list[UserID | str]] | None:
         try:
             evt = await self.client.get_state_event(
                 room_id, EventType("uk.timedout.user_groups", EventType.Class.STATE)
@@ -396,16 +396,23 @@ class ContinuwuityHelper(Plugin):
             return
         users_to_mention = set()
         matched_groups = set()
+
+        def add_group(name: str):
+            if name in matched_groups:
+                return
+            grp = all_groups.get(name)
+            if grp is None or len(grp) == 0:
+                self.log.debug("Unknown or empty group %r: %r", grp, name)
+                return
+            for member in grp:
+                if isinstance(member, str) and member.startswith("&"):
+                    add_group(member[1:])
+                else:
+                    users_to_mention.add(member)
+
         for group_match in matches:
-            group_name = group_match[1]
-            if group_name in matched_groups:
-                continue
-            group = all_groups.get(group_name)
-            if group is None or len(group) == 0:
-                self.log.debug("Unknown or empty group %r: %r", group, group_name)
-                continue
-            users_to_mention.update(group)
-            matched_groups.add(group_name)
+            add_group(group_match[1])
+            matched_groups.add(group_match[1])
         if len(users_to_mention) == 0:
             return
         await self.client.send_message_event(
