@@ -951,5 +951,10 @@ class ContinuwuityHelper(Plugin):
         ]
         for group_name, group_users in groups.items():
             lines.append(f"<tr><td><code>{group_name}</code></td><td>{', '.join(group_users)}</td></tr>")
-        lines += ["</tbody>", "</table>"]
+        lines += [
+            "</tbody>",
+            "</table>",
+            f"<p><i>To mention a group, send a message containing <code>&groupname</code>."
+            f"For example: &{next(iter(groups.keys()))}. You can mention multiple groups in a message.</i></p>",
+        ]
         await evt.reply("\n".join(lines), markdown=False, allow_html=True, extra_content={"m.mentions": {}})
